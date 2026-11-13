@@ -5,6 +5,7 @@ import argparse
 import csv
 import json
 import re
+import sys
 import time
 from collections import OrderedDict, defaultdict, deque
 from contextlib import contextmanager
@@ -982,6 +983,12 @@ def apply_rolling_policy(result, score_window, policy, window_size):
 
 
 def image_paths(root):
+    if root.is_file() and root.suffix.lower() == ".csv":
+        # R2AD virtual split (source column): lets ADVIS score exactly the same frames,
+        # in manifest order, with sample_id equal to the resolved source path.
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from r2ad.frame_manifest import read_frame_manifest
+        return read_frame_manifest(root)
     if root.is_file():
         if root.suffix.lower() not in IMAGE_SUFFIXES:
             raise ValueError(f"Unsupported image file: {root}")

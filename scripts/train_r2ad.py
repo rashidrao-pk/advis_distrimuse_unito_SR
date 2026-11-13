@@ -9,7 +9,8 @@ from torch import nn
 from torch.nn import functional as F
 from torch.utils.data import DataLoader
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from r2ad.core import build_models
+from r2ad.core import build_models,autoencode,ssim_map
+from r2ad.conditioning import MODES as CONDITION_MODES,build_conditioner
 from r2ad.dataset import RectangleDataset,add_augmentation_arguments,augmentation_from_args,DEFAULT_AUGMENTATION
 from r2ad.mcap_data import McapRectangleDataset
 from r2ad.config import resolve, DEFAULT_CONFIG
@@ -42,9 +43,8 @@ def save_probe_grid(probe, enc, dec, device, path, random_probe=None, details=No
     enc.eval(); dec.eval()
     with torch.inference_mode():
         inputs = torch.cat([probe, random_probe]) if random_probe is not None else probe
-        x = inputs.to(device, non_blocking=True)
-        mu, _ = enc(x)
-        y = dec(mu)
+        packed = inputs.to(device, non_blocking=True)
+        _, _, y, x = autoencode(enc, dec, packed)
         errs = (x - y).abs().mean(dim=1)
         x_np = ((x.detach().cpu().float().permute(0,2,3,1).numpy()+1)/2).clip(0,1)
         y_np = ((y.detach().cpu().float().permute(0,2,3,1).numpy()+1)/2).clip(0,1)
@@ -110,6 +110,17 @@ def save_training_dashboard(summary, path, partial=None):
     fig.suptitle(title)
     fig.tight_layout();path.parent.mkdir(parents=True,exist_ok=True)
     fig.savefig(path,dpi=125);plt.close(fig)
+
+
+def reconstruction_loss(recon, target, mode='mse', ssim_weight=.5):
+    """RGB reconstruction objective. Validation MSE stays plain MSE for comparability."""
+    if mode == 'mse':
+        return F.mse_loss(recon, target)
+    if mode == 'l1':
+        return F.l1_loss(recon, target)
+    if mode == 'mse_ssim':
+        return F.mse_loss(recon, target) + ssim_weight * (1 - ssim_map(recon, target).mean())
+    raise ValueError(f'Unknown reconstruction loss {mode!r}')
 
 
 def random_monitor_patches(dataset, count, seed):
@@ -210,7 +221,17 @@ def train(pause):
     p.add_argument('--preview-samples',type=int,default=4,help='Representative samples per train/validation preview')
     p.add_argument('--preview-only',action='store_true',help='Save training input preview and exit without constructing models or training')
     p.add_argument('--lr',type=float,default=.0002);p.add_argument('--workers',type=int)
-    p.add_argument('--kl-weight',type=float,default=.0001);p.add_argument('--adv-weight',type=float,default=.01)
+    p.add_argument('--kl-weight',type=float,default=.0001);p.add_argument('--adv-weight',type=float,default=.01,
+                   help='Adversarial weight; 0 disables the discriminator entirely (plain VAE)')
+    p.add_argument('--adv-mode',choices=('bce','feature'),default='bce',
+                   help='bce: non-saturating GAN loss (legacy). feature: match discriminator conv features '
+                        'of input and reconstruction (stable; does not push toward "fooling" D)')
+    p.add_argument('--recon-loss',choices=('mse','l1','mse_ssim'),default='mse',
+                   help='Reconstruction objective on RGB. mse_ssim adds (1-SSIM) weighted by --ssim-weight')
+    p.add_argument('--ssim-weight',type=float,default=.5,help='Weight of (1-SSIM) when --recon-loss mse_ssim')
+    p.add_argument('--condition',choices=CONDITION_MODES,default='none',
+                   help='Location conditioning: coord adds frame x/y channels (CoordConv) and a decoder location '
+                        'vector; coord_area also adds PLeft/PRight/RoboArm/ConvBelt membership channels')
     p.add_argument('--seed',type=int,default=42);p.add_argument('--device',default='auto')
     p.add_argument('--precision',choices=('auto','fp32','bf16'),default='auto',help='auto uses BF16 on supported CUDA devices; losses remain FP32')
     p.add_argument('--prefetch-factor',type=int,default=2)
@@ -243,9 +264,13 @@ def train(pause):
         if 'latent_dims' in supplied and args.latent_dims!=recorded_latent:
             p.error('Changing latent width requires a new training run without --resume')
         args.latent_dims=recorded_latent
+        recorded_condition=saved.get('condition','none') or 'none'
+        if args.condition!=recorded_condition:
+            p.error(f'Checkpoint was trained with --condition {recorded_condition}; changing conditioning needs a new run')
         if resume.get('training_state'):
             for name in ('dataset_source','safety_area','latent_dims','batch_size','patch_size','min_coverage',
-                         'samples_per_frame','augmentation_mode','kl_weight','adv_weight','lr','seed','train_dir','val_dir','manifest','mask'):
+                         'samples_per_frame','augmentation_mode','kl_weight','adv_weight','lr','seed','train_dir','val_dir','manifest','mask',
+                         'condition','recon_loss','ssim_weight','adv_mode'):
                 if name in saved and getattr(args,name,None)!=saved[name]:
                     p.error(f'Full resume requires unchanged {name}; checkpoint={saved[name]!r}')
     if not args.safety_area:
@@ -274,6 +299,18 @@ def train(pause):
         if not Path(args.manifest).is_file():raise FileNotFoundError(args.manifest)
         if not Path(args.mask).is_file():raise FileNotFoundError(args.mask)
     else:args=resolve(args,'train')
+    if args.condition!='none' and args.dataset_source=='mcap':
+        p.error('Location conditioning currently requires --dataset-source images')
+    if args.ssim_weight<0 or args.adv_weight<0:p.error('--ssim-weight and --adv-weight must be >= 0')
+    from r2ad.config import load_config as _load_config
+    from r2ad.conditioning import component_mask_paths
+    area_paths=component_mask_paths(_load_config(args.config)) if args.condition=='coord_area' else None
+    conditioner=build_conditioner(args.condition,area_paths=area_paths)
+    args.condition_areas=list(conditioner.area_names)
+    args.condition_area_paths={k:str(Path(v).resolve()) for k,v in (area_paths or {}).items()}
+    print(f'[condition] mode={args.condition} channels={conditioner.n_channels} decoder_vector={conditioner.cond_dims} '
+          f'areas={args.condition_areas or "-"} | recon={args.recon_loss}'+(f' ssim_w={args.ssim_weight}' if args.recon_loss=='mse_ssim' else '')
+          +f' | adversarial={"off" if args.adv_weight==0 else f"{args.adv_mode} w={args.adv_weight}"}',flush=True)
     if args.latent_dims<1 or args.patch_size<16 or args.latent_audit_every<0 or args.latent_active_threshold<0 or args.preview_samples<1:
         p.error('Require latent size >0, source patch size >=16, preview-samples >0, nonnegative audit interval and threshold')
     if args.epochs < 1 or args.batch_size < 1 or args.samples_per_frame < 1:
@@ -304,9 +341,9 @@ def train(pause):
         train=McapRectangleDataset(args.manifest,'train',args.mask,args.patch_size,args.min_coverage,args.samples_per_frame,True,args.seed)
         val=McapRectangleDataset(args.manifest,'val',args.mask,args.patch_size,args.min_coverage,1,False,args.seed)
     else:
-        train=RectangleDataset(args.train_dir,args.mask,args.patch_size,args.min_coverage,args.samples_per_frame,True,args.seed,args.augmentation_mode,augmentation_settings)
+        train=RectangleDataset(args.train_dir,args.mask,args.patch_size,args.min_coverage,args.samples_per_frame,True,args.seed,args.augmentation_mode,augmentation_settings,conditioner=conditioner)
         val=RectangleDataset(args.val_dir,args.mask,args.patch_size,args.min_coverage,1,False,args.seed,
-                             augmentation_settings={'patch_scale_min':1.,'patch_scale_max':1.} if args.fixed_patch_size else None)
+                             augmentation_settings={'patch_scale_min':1.,'patch_scale_max':1.} if args.fixed_patch_size else None,conditioner=conditioner)
     digest=hashlib.sha256()
     for dataset in (train,val):
         digest.update(json.dumps(dataset.rows if hasattr(dataset,'rows') else [str(path.resolve()) for path in dataset.paths],sort_keys=True).encode())
@@ -378,7 +415,8 @@ def train(pause):
     print(f'[performance] precision={precision} workers={args.workers} persistent={bool(args.workers and args.persistent_workers)} '
           f'prefetch={args.prefetch_factor if args.workers else 0} augmentation={args.augmentation_mode if args.dataset_source == "images" else "full (MCAP)"} '
           f'TF32={args.tf32} cudnn_benchmark={args.cudnn_benchmark}',flush=True)
-    enc,dec,disc=build_models(args.latent_dims,device)
+    enc,dec,disc=build_models(args.latent_dims,device,3+conditioner.n_channels,conditioner.cond_dims)
+    use_disc=args.adv_weight>0
     print(f'[augmentation] train={augmentation_settings}; validation keeps its original unaugmented sampling settings',flush=True)
     opt_g=torch.optim.Adam(list(enc.parameters())+list(dec.parameters()),lr=args.lr)
     opt_d=torch.optim.Adam(disc.parameters(),lr=args.lr/2)
@@ -449,28 +487,37 @@ def train(pause):
             samples_processed+=len(x)
             x=x.to(device,non_blocking=True)
             with precision_context(device,precision):
-                mu,logvar=enc(x)
-                # Keep variance exponentiation and KL arithmetic in FP32.
-                z=mu.float()+torch.randn_like(mu.float())*torch.exp(.5*logvar.float())
-                recon=dec(z)
-            opt_d.zero_grad(set_to_none=True)
-            with precision_context(device,precision):
-                logits_real=disc(x)
-                logits_fake=disc(recon.detach())
-            logits_real=logits_real.float();logits_fake=logits_fake.float()
-            dloss=.5*(bce(logits_real,torch.ones_like(logits_real))+bce(logits_fake,torch.zeros_like(logits_fake)))
-            dloss.backward();opt_d.step()
-            for par in disc.parameters():par.requires_grad_(False)
+                # Sampled z; variance exponentiation runs in FP32 inside autoencode.
+                mu,logvar,recon,x=autoencode(enc,dec,x,sample=True)
+            if use_disc:
+                opt_d.zero_grad(set_to_none=True)
+                with precision_context(device,precision):
+                    logits_real=disc(x)
+                    logits_fake=disc(recon.detach())
+                logits_real=logits_real.float();logits_fake=logits_fake.float()
+                dloss=.5*(bce(logits_real,torch.ones_like(logits_real))+bce(logits_fake,torch.zeros_like(logits_fake)))
+                dloss.backward();opt_d.step()
+                for par in disc.parameters():par.requires_grad_(False)
+            else:
+                logits_real=logits_fake=torch.zeros(0,device=device);dloss=torch.zeros((),device=device)
             opt_g.zero_grad(set_to_none=True)
-            rloss=F.mse_loss(recon.float(),x)
+            rloss=reconstruction_loss(recon.float(),x,args.recon_loss,args.ssim_weight)
             kl=-.5*(1+logvar.float()-mu.float().square()-logvar.float().exp()).sum(dim=1).mean()/args.latent_dims
-            with precision_context(device,precision):
-                pred_fake=disc(recon)
-            pred_fake=pred_fake.float()
-            adv=bce(pred_fake,torch.ones_like(pred_fake))
+            if use_disc and args.adv_mode=='bce':
+                with precision_context(device,precision):
+                    pred_fake=disc(recon)
+                pred_fake=pred_fake.float()
+                adv=bce(pred_fake,torch.ones_like(pred_fake))
+            elif use_disc:
+                with precision_context(device,precision):
+                    feat_fake=disc.features(recon);feat_real=disc.features(x).detach()
+                adv=F.mse_loss(feat_fake.float(),feat_real.float())
+            else:
+                adv=torch.zeros((),device=device)
             gloss=rloss+args.kl_weight*kl+args.adv_weight*adv
             gloss.backward();opt_g.step()
-            for par in disc.parameters():par.requires_grad_(True)
+            if use_disc:
+                for par in disc.parameters():par.requires_grad_(True)
             running.append(float(rloss.item()))
             loss_sums+=torch.stack([rloss.detach(),kl.detach(),adv.detach(),dloss.detach(),gloss.detach()])*len(x)
             discriminator_counts+=torch.stack([(logits_real.detach()>=0).sum(),(logits_real.detach()<0).sum(),
@@ -537,7 +584,7 @@ def train(pause):
                     return
                 x=x.to(device,non_blocking=True)
                 with precision_context(device,precision):
-                    mu,logvar=enc(x);recon=dec(mu)
+                    mu,logvar,recon,x=autoencode(enc,dec,x)
                 if audit_this_epoch:
                     audit_mu.append(mu.float().cpu().numpy());audit_logvar.append(logvar.float().cpu().numpy())
                 vals.append((F.mse_loss(recon.float(),x,reduction='none').mean((1,2,3))).cpu())

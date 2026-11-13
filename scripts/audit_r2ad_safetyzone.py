@@ -15,7 +15,7 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from r2ad.core import read_mask, random_boxes, boxes, extract, load_models
+from r2ad.core import read_mask, random_boxes, boxes, extract, load_models, autoencode
 from r2ad.mcap_data import McapFrameReader, load_manifest
 from r2ad.config import load_config
 from r2ad.frame_manifest import read_frame_manifest
@@ -70,10 +70,10 @@ def save_reconstruction_grid(frame, coords, checkpoint, out, device, n=6):
     enc,dec,ck=load_models(checkpoint,device)
     rows=[]
     for box in coords[:n]:
-        x=extract(frame,box).unsqueeze(0).to(device)
+        cond=getattr(enc,'conditioner',None)
+        packed=extract(frame,box,conditioner=cond.for_frame(frame.shape) if cond is not None else None).unsqueeze(0).to(device)
         with torch.inference_mode():
-            mu,_=enc(x)
-            pred=dec(mu)
+            _,_,pred,x=autoencode(enc,dec,packed)
         orig=((x[0].permute(1,2,0).cpu().numpy()+1)*127.5).clip(0,255).astype(np.uint8)
         reco=((pred[0].permute(1,2,0).cpu().numpy()+1)*127.5).clip(0,255).astype(np.uint8)
         err=np.abs(orig.astype(np.float32)-reco.astype(np.float32)).mean(axis=2)

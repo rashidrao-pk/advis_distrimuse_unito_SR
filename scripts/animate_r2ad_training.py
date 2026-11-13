@@ -11,7 +11,7 @@ import torch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from r2ad.config import load_config
-from r2ad.core import load_models,read_mask,checkpoint_patch_settings
+from r2ad.core import load_models,read_mask,checkpoint_patch_settings,autoencode
 from r2ad.dataset import sample_training_patch,add_augmentation_arguments,augmentation_from_args,validate_augmentation
 from r2ad.frame_manifest import read_frame_manifest
 from scripts.animate_r2ad_inference import render_step
@@ -87,10 +87,10 @@ def main():
                 raise ValueError(f'Unreadable training image: {row["source"]}')
             mask=read_mask(mask_path,frame.shape)
             patch,info=sample_training_patch(frame,mask,patch_size,args.min_coverage,
-                np.random.default_rng(args.seed+index+1),args.augment,args.augmentation_mode,details=True,settings=settings)
+                np.random.default_rng(args.seed+index+1),args.augment,args.augmentation_mode,details=True,settings=settings,
+                conditioner=getattr(enc,'conditioner',None))
             with torch.inference_mode():
-                x=patch.unsqueeze(0).to(device)
-                mu,_=enc(x);prediction=dec(mu)
+                _,_,prediction,x=autoencode(enc,dec,patch.unsqueeze(0).to(device))
                 error=(x-prediction).abs().mean(1)[0].cpu().numpy()/2
                 rgb=((prediction[0].permute(1,2,0).cpu().numpy()+1)/2).clip(0,1)
             bx,by,bw,bh=info['box']

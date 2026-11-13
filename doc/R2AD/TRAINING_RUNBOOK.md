@@ -1,5 +1,7 @@
 # R2AD: dataset to trained and evaluated model
 
+**New (2026-11-12):** location conditioning, GAN-free objectives, per-area scores/thresholds and the per-scenario ADVIS-vs-R2AD comparison are in [LOCATION_PER_AREA_AND_COMPARISON.md](LOCATION_PER_AREA_AND_COMPARISON.md). Run that comparison before further patch/latent ablations.
+
 For the 128-pixel patch experiment, matching checkpoint-based inference size, and current/final-model latent audits, see [smaller patches and latent utilization](PATCH_AND_LATENT_EXPERIMENTS.md).
 
 This is the current workflow for **V6, back_view, combined SafetyZone, extracted full-resolution images, virtual CSV splits, and the authoritative combined annotations**. Run commands from the repository root. Use this guide instead of older examples that assign every frame in scenarios 8–16 an anomaly label or require copied split directories.

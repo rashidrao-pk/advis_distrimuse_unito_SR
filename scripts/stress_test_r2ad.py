@@ -28,7 +28,8 @@ def main():
             if img is None:raise RuntimeError(f'Cannot read {path}')
             mask=read_mask(args.mask,img.shape)
             moved=transform_frame(img,**tform)
-            r=infer_map(moved,mask,enc,dec,device,cfg['patch_size'],cfg['stride'],cfg['min_coverage'],args.batch_size,cfg['sigma'])
+            r=infer_map(moved,mask,enc,dec,device,cfg['patch_size'],cfg['stride'],cfg['min_coverage'],args.batch_size,cfg['sigma'],
+                        score_mode=cfg.get('score_mode','l1'))
             scores.append(r['score']);covered.append(r['coverage_ratio'])
         scores=np.asarray(scores)
         row={'perturbation':kind,'value':value,'n':len(scores),'fpr':float(np.mean(scores>cfg['threshold'])),

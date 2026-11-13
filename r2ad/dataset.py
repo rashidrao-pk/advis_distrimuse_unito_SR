@@ -37,9 +37,13 @@ def validate_augmentation(settings=None):
     return settings
 
 
-def sample_training_patch(frame,mask,patch,coverage,rng,augment=True,augmentation_mode='crop',details=False,settings=None):
-    """Shared training sampler; optional geometry for explanatory animations."""
+def sample_training_patch(frame,mask,patch,coverage,rng,augment=True,augmentation_mode='crop',details=False,settings=None,conditioner=None):
+    """Shared training sampler; optional geometry for explanatory animations.
+
+    With an enabled ``conditioner`` the returned tensor carries location channels after RGB.
+    Component area masks are warped with the same camera matrix as the image and mask."""
     original=frame
+    if conditioner is not None:conditioner=conditioner.for_frame(frame.shape)
     settings=validate_augmentation(settings)
     if augment:
         translation=settings['aug_translate'];rotation=settings['aug_rotate']
@@ -49,6 +53,7 @@ def sample_training_patch(frame,mask,patch,coverage,rng,augment=True,augmentatio
         h,w=frame.shape[:2];M=cv2.getRotationMatrix2D((w/2,h/2),angle,zoom)
         M[:,2]+=(tx,ty)
         mask=cv2.warpAffine(mask,M,(w,h),flags=cv2.INTER_NEAREST,borderMode=cv2.BORDER_CONSTANT)
+        if conditioner is not None:conditioner=conditioner.warped(M)
         contrast=settings['aug_contrast'];brightness=settings['aug_brightness']
         alpha=float(rng.uniform(1-contrast,1+contrast));beta=float(rng.uniform(-brightness,brightness))
         if augmentation_mode=='full':
@@ -62,7 +67,7 @@ def sample_training_patch(frame,mask,patch,coverage,rng,augment=True,augmentatio
         frame=cv2.warpAffine(frame,local,(w,h),borderMode=cv2.BORDER_REFLECT_101)
         frame=np.uint8(np.clip(frame.astype(np.float32)*alpha+beta,0,255))
         extraction_box=(0,0,w,h)
-    tensor=extract(frame,extraction_box)
+    tensor=extract(frame,extraction_box,conditioner=conditioner,condition_box=box)
     if not details:
         return tensor
     scene=original
@@ -76,7 +81,7 @@ def sample_training_patch(frame,mask,patch,coverage,rng,augment=True,augmentatio
 
 
 class RectangleDataset(Dataset):
-    def __init__(self,root,mask_path,patch=224,coverage=.85,samples_per_frame=6,augment=True,seed=42,augmentation_mode='crop',augmentation_settings=None):
+    def __init__(self,root,mask_path,patch=224,coverage=.85,samples_per_frame=6,augment=True,seed=42,augmentation_mode='crop',augmentation_settings=None,conditioner=None):
         self.paths=images(root)
         if not self.paths: raise ValueError(f'No images in {root}')
         self.mask_path=mask_path;self.patch=patch;self.coverage=coverage
@@ -86,6 +91,7 @@ class RectangleDataset(Dataset):
         self.augmentation_mode=augmentation_mode
         self.augmentation_settings=validate_augmentation(augmentation_settings)
         self._mask_cache={}
+        self.conditioner=conditioner
     def __len__(self):return len(self.paths)*self.samples_per_frame
     def __getitem__(self,index):
         path=self.paths[index//self.samples_per_frame]
@@ -97,4 +103,4 @@ class RectangleDataset(Dataset):
         mask=self._mask_cache[shape]
         # Non-deterministic across epochs/workers but reproducible by worker RNG state.
         rng=np.random.default_rng(np.random.randint(0,2**31))
-        return sample_training_patch(frame,mask,self.patch,self.coverage,rng,self.augment,self.augmentation_mode,settings=self.augmentation_settings)
+        return sample_training_patch(frame,mask,self.patch,self.coverage,rng,self.augment,self.augmentation_mode,settings=self.augmentation_settings,conditioner=self.conditioner)

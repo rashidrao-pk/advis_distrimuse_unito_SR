@@ -68,7 +68,8 @@ def main():
             if frame is None:raise ValueError(f'Unreadable frame: {path}')
             mask=read_mask(mask_path,frame.shape);last_path=path
         box=random_boxes(mask,patch,1,rng,float(settings.get('min_coverage',.85)),scale=scale)[0]
-        pending.append(extract(frame,box));used.add(str(path))
+        cond=getattr(enc,'conditioner',None)
+        pending.append(extract(frame,box,conditioner=cond.for_frame(frame.shape) if cond is not None else None));used.add(str(path))
         if len(pending)==args.batch_size:encode_pending()
     encode_pending()
     summary=save_latent_audit(np.concatenate(mus),np.concatenate(logvars),args.output_dir,
