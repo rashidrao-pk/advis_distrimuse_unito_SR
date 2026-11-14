@@ -39,7 +39,7 @@ python scripts/animate_r2ad_inference.py \
 
 ```bash
 # SafetyZone_p64_z64
-export R2AD_RUN=results/r2ad/SafetyZone_p64_z64
+export R2AD_RUN=results/r2ad/SafetyZone_p96_z64
 export R2AD_SPLIT=/beegfs/home/mrashid/datasets/AD/SR/V6/r2ad/annotated_split
 
 
@@ -65,9 +65,9 @@ python -u scripts/evaluate_r2ad.py \
   --checkpoint "$R2AD_RUN/model_r2ad.pt" \
   --threshold-json "$R2AD_RUN/calibration/threshold.json" \
   --output-dir "$R2AD_RUN/test" \
-  --patch-size 64 --stride 64 \
+  --patch-size 96 --stride 96 \
   --min-coverage 0.85 --sigma 1 \
-  --batch-size 32 --device cuda
+  --batch-size 64 --device cuda
 ```
 
 ```bash
@@ -81,4 +81,19 @@ python scripts/inspect_r2ad_checkpoints.py \
   --patch-size 64 --stride 64 \
   --device cuda \
   --map-vmin 0 --map-vmax 0.5
+```
+
+## Check Performance:
+
+```bash
+python scripts/benchmark_r2ad.py \
+  --config configs/cf_dataset_epito.yaml \
+  --input /beegfs/home/mrashid/datasets/AD/SR/V6/r2ad/annotated_split/test.csv \
+  --checkpoint results/r2ad/SafetyZone_p64_z64/model_r2ad.pt \
+  --output-dir results/r2ad/SafetyZone_p64_z64/benchmark_b32 \
+  --patch-size 64 --stride 64 \
+  --min-coverage 0.85 --sigma 1 \
+  --batch-size 32 \
+  --device cuda:0 \
+  --warmup 10 --frames 200
 ```

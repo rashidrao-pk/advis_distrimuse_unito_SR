@@ -88,6 +88,14 @@ python -u scripts/train_r2ad.py \
   --latent-audit-every 5
 ```
 
+### Resume Training
+
+```bash
+python -u scripts/train_r2ad.py \
+  --resume results/r2ad/SafetyZone_p96_z64/last_checkpoint.pt \
+  --epochs 20
+```
+
 ## Inference
 
 ```bash
