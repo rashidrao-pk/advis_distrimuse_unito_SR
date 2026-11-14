@@ -35,3 +35,9 @@ scripts/taas_cython*.so
 scripts/tass_cython_distance.c
 scripts/tass_cython_distance*.so
 scripts/build/
+
+
+# Delete SR Videos from Repo
+xai_anomaly_user_study/videos
+xai_anomaly_user_study/videos/**
+xai_anomaly_user_study/videos/
