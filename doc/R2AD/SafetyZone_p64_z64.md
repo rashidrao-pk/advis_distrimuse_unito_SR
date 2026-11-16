@@ -34,6 +34,7 @@ python scripts/animate_r2ad_inference.py \
   --map-vmin 0 \
   --map-vmax 0.5
 ```
+--------------------------------------------------------------------------------------------------------
 
 ## Inference
 
@@ -68,6 +69,34 @@ python -u scripts/evaluate_r2ad.py \
   --patch-size 64 --stride 64 \
   --min-coverage 0.85 --sigma 1 \
   --batch-size 32 --device cuda
+```
+
+
+```bash
+python - <<'PY'
+import os
+from pathlib import Path
+import pandas as pd
+
+run = Path(os.environ["R2AD_RUN"])
+scores = pd.read_csv(run / "test/scores.csv")
+labels = scores["ground_truth"].map({"normal": 0, "anomalous": 1})
+
+assert len(scores) and labels.notna().all(), "Missing or unknown labels"
+assert not scores["file"].duplicated().any(), "Duplicate frames"
+assert labels.nunique() == 2, "Both classes required"
+
+pd.DataFrame({
+    "file": scores["file"],
+    "label": labels.astype(int),
+}).to_csv(run / "test/labels.csv", index=False)
+PY
+
+python scripts/compare_scores.py \
+  --scores "$R2AD_RUN/test/scores.csv" \
+  --labels "$R2AD_RUN/test/labels.csv" \
+  --threshold-json "$R2AD_RUN/calibration/threshold.json" \
+  --out "$R2AD_RUN/test/metrics.json"
 ```
 
 ```bash
