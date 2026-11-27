@@ -41,3 +41,6 @@ scripts/build/
 xai_anomaly_user_study/videos
 xai_anomaly_user_study/videos/**
 xai_anomaly_user_study/videos/
+
+# Local deliverable drafts (not for GitHub)
+doc/local/**
