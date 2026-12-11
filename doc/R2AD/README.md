@@ -65,6 +65,14 @@ python -u scripts/train_r2ad.py --config $CFG --safety-area SafetyZone \
 - Resume: `python -u scripts/train_r2ad.py --resume $RUN/last_checkpoint.pt --epochs 20`. `--epochs` is the total, not the number of extra epochs.
 - `model_r2ad.pt` is the checkpoint with the best validation MSE. Never pick a checkpoint by its test results.
 
+**Smoke-test the trained model** before step 3 (takes about a minute; exit code 1 if anything fails):
+
+```bash
+python scripts/smoke_test_r2ad_model.py --config $CFG --run-dir $RUN --split-dir $SPLIT --device cuda
+```
+
+It checks that the checkpoint loads with finite weights and that training completed with a falling validation MSE. It then runs 3 normal and 3 anomalous frames to check that scores are finite, the mask is covered, the reconstruction isn't blank and a repeat run gives the same result. Finally, it checks that the model reconstructs better than a mean-colour baseline and that anomalous frames score higher on average. Results go to `$RUN/smoke_test/` (`report.json` plus original | reconstruction | error images). Add `--checkpoint $RUN/checkpoints/model_r2ad_epoch_0010.pt` to test a different epoch.
+
 ## 3. Calibrate and score R²AD
 
 ```bash
