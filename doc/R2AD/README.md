@@ -11,11 +11,16 @@ Run everything from the repo root on Epito. Every step writes into `$RUN` or `$C
 
 ## 0. Session
 
-```bash
-srun -p epito --gres=gpu:a100:1 --pty bash      # or: bash hpc/setup_env.sh
-source /beegfs/home/mrashid/pt_312/bin/activate
-cd /beegfs/home/mrashid/repos/DistriMuSe/advis_distrimuse_unito_SR
+From the mercurio login node, in the repo root:
 
+```bash
+bash hpc/gpu_check.sh                 # free GPUs on every partition, best first
+bash hpc/gpu.sh best --tmux r2ad      # or: a100 | h100 | h200 | l40s | v100 | l4 | t4
+```
+
+`gpu.sh` opens a shell on the GPU node. The right environment is already active and checked: `pt_312` on aarch64 (A100, GH200), and `pt_312_x86` on x86_64 (H200, L40S, V100S, T4, L4). The x86 environment is built automatically the first time. To run one command without opening a shell: `bash hpc/gpu.sh best -- python -u scripts/train_r2ad.py ...`. To use an existing allocation: `source hpc/node_env.sh`.
+
+```bash
 export CFG=configs/cf_dataset_epito.yaml
 export SPLIT=/beegfs/home/mrashid/datasets/AD/SR/V6/r2ad/annotated_split
 export ANN=reports/safety_area_annotations/saved_annotation/scenario_8_16_back_view_annotations.csv

@@ -26,10 +26,8 @@ echo "=========================================="
 # Project
 cd /beegfs/home/mrashid/repos/DistriMuSe/advis_distrimuse_unito_SR
 
-# Environment
-source /beegfs/home/mrashid/pt_312/bin/activate
-
-export PYTHONPATH=/opt/pytorch-v2.7.1/lib/python3.12/site-packages/
+# Environment for this node's CPU type (pt_312 on aarch64, pt_312_x86 on x86_64)
+source hpc/node_env.sh
 export PYTHONUNBUFFERED=1
 
 echo
