@@ -74,6 +74,10 @@ def main():
         mask_types=load_config(args.config).get('data',{}).get('mask_types',{})
         area_mask_paths={a:mask_types[a] for a in ('PLeft','PRight','RoboArm','ConvBelt') if mask_types.get(a)}
         if not area_mask_paths:p.error('--area-scores needs data.mask_types.<area> in the config')
+        unreadable=[f'  {a}: {m}' for a,m in area_mask_paths.items() if cv2.imread(str(m),cv2.IMREAD_GRAYSCALE) is None]
+        if unreadable:
+            p.error('--area-scores: these data.mask_types masks are missing or unreadable:\n'+'\n'.join(unreadable)+
+                    f'\nFix the paths in {args.config}, or drop --area-scores (SafetyZone-only scores).')
     area_masks=None
     records=[]
     for i,path in enumerate(paths):

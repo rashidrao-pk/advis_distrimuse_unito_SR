@@ -73,12 +73,12 @@ EVAL="--config $CFG --safety-area SafetyZone --checkpoint $RUN/model_r2ad.pt \
   --batch-size 32 --device cuda --area-scores"
 
 python -u scripts/evaluate_r2ad.py $EVAL --input $SPLIT/val.csv \
-  --output-dir $RUN/calibration --calibrate --threshold-percentile 99
+  --output-dir $RUN/calibration --calibrate --threshold-percentile 99 &&
 python -u scripts/evaluate_r2ad.py $EVAL --input $SPLIT/test.csv \
   --output-dir $RUN/test --threshold-json $RUN/calibration/threshold.json
 ```
 
-`--area-scores` scores the same stitched map inside each ADVIS area mask, and calibration saves a threshold for each area. One model then gives results per area as well as one SafetyZone result.
+`--area-scores` needs the four `data.mask_types` masks in the config to exist. It scores the same stitched map inside each ADVIS area mask, and calibration saves a threshold for each area. One model then gives results per area as well as one SafetyZone result.
 
 ## 4. Score ADVIS on the same frames
 
