@@ -52,3 +52,7 @@ data
 
 logs
 logs/
+
+
+xai_anomaly_user_study/**
+xai_anomaly_user_study/videos/**

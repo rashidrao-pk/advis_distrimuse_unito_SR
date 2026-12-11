@@ -982,6 +982,14 @@ def apply_rolling_policy(result, score_window, policy, window_size):
 
 
 def image_paths(root):
+    if root.is_file() and root.suffix.lower() == ".csv":
+        # R2AD virtual split (train/val/test.csv): score exactly the same frames.
+        with root.open(newline="", encoding="utf-8") as stream:
+            reader = csv.DictReader(stream)
+            if "source" not in (reader.fieldnames or []):
+                raise ValueError(f"Split CSV requires a 'source' column: {root}")
+            paths = [Path(row["source"]).expanduser() for row in reader]
+        return [p if p.is_absolute() else (root.parent / p).resolve() for p in paths]
     if root.is_file():
         if root.suffix.lower() not in IMAGE_SUFFIXES:
             raise ValueError(f"Unsupported image file: {root}")

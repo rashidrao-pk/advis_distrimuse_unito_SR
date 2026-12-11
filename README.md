@@ -1,6 +1,6 @@
 # R²AD — Randomized Rectangle Anomaly Detection (experimental V1)
 
-Start with the [current training runbook and completion checklist](doc/R2AD/TRAINING_RUNBOOK.md) for the annotation-aware V6 SafetyZone workflow, virtual splits, training, calibration and evaluation. The historical examples below predate that workflow.
+**Follow [doc/R2AD/README.md](doc/R2AD/README.md)** for the step-by-step commands (data → train → calibrate → ADVIS comparison). Details: [training runbook](doc/R2AD/TRAINING_RUNBOOK.md) for the annotation-aware V6 SafetyZone workflow, virtual splits, training, calibration and evaluation. The historical examples below predate that workflow.
 
 **Status:** self-contained research prototype, designed to be copied into
 `rashidrao-pk/advis_distrimuse_unito_SR` on the

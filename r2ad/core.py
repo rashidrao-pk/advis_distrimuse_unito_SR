@@ -179,6 +179,18 @@ def infer_map(frame,mask,enc,dec,device,patch=224,stride=64,coverage=.85,batch=3
         result['reconstruction']=np.ascontiguousarray((reconstructed[...,::-1]*255).clip(0,255).astype(np.uint8))
     return result
 
+def area_scores(result,area_masks,q=.99):
+    """Score one stitched SafetyZone map inside each area mask (same q as the frame score).
+
+    Lets a single unified model be compared per area with ADVIS's per-area models.
+    Areas with no covered pixels get NaN (not a detection claim)."""
+    out={}
+    for area,amask in area_masks.items():
+        valid=result['covered']&(amask>0)
+        out[f'score_{area}']=float(np.quantile(result['map'][valid],q)) if valid.any() else float('nan')
+        out[f'coverage_{area}']=float(valid.sum()/max(int((amask>0).sum()),1))
+    return out
+
 def save_map(out,frame,mask,result,vmin=0.,vmax=.5):
     from matplotlib import colormaps
     if not 0 <= vmin < vmax <= 1:

@@ -3,7 +3,7 @@ import argparse,csv,json,sys
 from pathlib import Path
 import cv2,numpy as np,torch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from r2ad.core import images,read_mask,load_models,infer_map,save_map,transform_frame,checkpoint_patch_settings
+from r2ad.core import images,read_mask,load_models,infer_map,save_map,transform_frame,checkpoint_patch_settings,area_scores
 from r2ad.config import resolve, DEFAULT_CONFIG, load_config
 from r2ad.mcap_data import load_manifest, McapFrameReader
 from r2ad.frame_manifest import read_frame_manifest
@@ -26,6 +26,8 @@ def main():
     p.add_argument('--tx',type=float,default=0);p.add_argument('--ty',type=float,default=0)
     p.add_argument('--angle',type=float,default=0);p.add_argument('--scale',type=float,default=1)
     p.add_argument('--device',default='auto');p.add_argument('--max-frames',type=int,default=0)
+    p.add_argument('--area-scores',action='store_true',
+                   help='Also score the stitched map inside each data.mask_types area (PLeft, PRight, RoboArm, ConvBelt) for per-area comparison with ADVIS')
     args=p.parse_args()
     if not 0 <= args.map_vmin < args.map_vmax <= 1:
         p.error('Require 0 <= map-vmin < map-vmax <= 1')
@@ -67,6 +69,12 @@ def main():
         for k,v in expected.items():
             if cfg.get(k)!=v:raise ValueError(f'Threshold config mismatch for {k}: calibrated {cfg.get(k)}, current {v}')
         tau=float(cfg['threshold'])
+    area_mask_paths={}
+    if args.area_scores:
+        mask_types=load_config(args.config).get('data',{}).get('mask_types',{})
+        area_mask_paths={a:mask_types[a] for a in ('PLeft','PRight','RoboArm','ConvBelt') if mask_types.get(a)}
+        if not area_mask_paths:p.error('--area-scores needs data.mask_types.<area> in the config')
+    area_masks=None
     records=[]
     for i,path in enumerate(paths):
         frame=reader.read(path) if args.dataset_source=='mcap' else cv2.imread(str(path))
@@ -77,6 +85,9 @@ def main():
         identifier=(f"{path['scenario']}:{path['ordinal']}" if args.dataset_source=='mcap' else str(path))
         rec={'file':identifier,'score':result['score'],'n_patches':len(result['boxes']),
              'covered_mask_fraction':result['coverage_ratio'],'tx':args.tx,'ty':args.ty,'angle':args.angle,'scale':args.scale}
+        if area_mask_paths:
+            if area_masks is None:area_masks={a:read_mask(m,frame.shape) for a,m in area_mask_paths.items()}
+            rec.update(area_scores(result,area_masks))
         if frame_labels:
             annotation = frame_labels[identifier]
             area_label = annotation.get(f'label_{args.safety_area}', annotation.get('label', 'unknown'))
@@ -95,6 +106,9 @@ def main():
                 **{k:getattr(args,k) for k in ('patch_size','stride','min_coverage','sigma')},
                 'scorer':'mean_absolute_residual_rgb_gaussian_stitched_q99',
                 'n_calibration_frames':len(scores),'checkpoint':str(args.checkpoint)}
+        if area_mask_paths:
+            config['area_thresholds']={a:float(np.nanpercentile([r[f'score_{a}'] for r in records],args.threshold_percentile))
+                                       for a in area_mask_paths}
         (out/'threshold.json').write_text(json.dumps(config,indent=2))
         print('[calibrated]',tau,'saved',out/'threshold.json')
     elif tau is not None:

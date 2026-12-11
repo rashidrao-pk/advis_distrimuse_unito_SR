@@ -1,5 +1,7 @@
 # R2AD: dataset to trained and evaluated model
 
+> Short command sequence, including the ADVIS comparison: [README.md](README.md). This file is the detailed reference.
+
 For the 128-pixel patch experiment, matching checkpoint-based inference size, and current/final-model latent audits, see [smaller patches and latent utilization](PATCH_AND_LATENT_EXPERIMENTS.md).
 
 This is the current workflow for **V6, back_view, combined SafetyZone, extracted full-resolution images, virtual CSV splits, and the authoritative combined annotations**. Run commands from the repository root. Use this guide instead of older examples that assign every frame in scenarios 8–16 an anomaly label or require copied split directories.
